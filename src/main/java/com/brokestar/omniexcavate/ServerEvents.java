@@ -14,23 +14,53 @@
 package com.brokestar.omniexcavate;
 
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.BlockEvent;
 
 import com.brokestar.omniexcavate.server.ExcavationTracker;
 
+import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.PlayerEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 
 /**
  * Server-side event wiring. When a real player break arrives and the excavate
  * key is held, we let vanilla finish this one block normally (its drops/XP/
- * durability behave exactly like manual mining) and then synchronously
- * excavate the matching neighborhood through {@link ExcavationTracker}.
+ * durability behave exactly like manual mining) and then stage the matching
+ * neighborhood for excavation through {@link ExcavationTracker}.
+ *
+ * The FML bus carries the tick/player events; the Forge bus carries block
+ * events, so this class registers on both.
  */
 public class ServerEvents {
 
     public void register() {
         MinecraftForge.EVENT_BUS.register(this);
+        FMLCommonHandler.instance()
+            .bus()
+            .register(this);
+    }
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) {
+            return;
+        }
+        for (Object o : MinecraftServer.getServer()
+            .getConfigurationManager().playerEntityList) {
+            ExcavationTracker.serverTick((EntityPlayerMP) o);
+        }
+    }
+
+    @SubscribeEvent
+    public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.player instanceof EntityPlayerMP) {
+            ExcavationTracker.clearPlayer(((EntityPlayerMP) event.player).getUniqueID());
+        }
     }
 
     @SubscribeEvent
@@ -53,15 +83,24 @@ public class ServerEvents {
         if (isFakePlayer(player)) {
             return;
         }
+        if (Config.isToolBlacklisted(toolName(player))) {
+            return;
+        }
         ExcavationTracker.onOriginBreak(player, event.x, event.y, event.z, event.block, event.blockMetadata);
+    }
+
+    private static String toolName(EntityPlayerMP player) {
+        ItemStack stack = player.getHeldItem();
+        if (stack == null) {
+            return "";
+        }
+        return String.valueOf(Item.itemRegistry.getNameForObject(stack.getItem()));
     }
 
     private static boolean isFakePlayer(EntityPlayerMP player) {
         for (Class<?> c = player.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
-            if (c.getSimpleName()
-                .equals("FakePlayer")
-                || c.getSimpleName()
-                    .startsWith("FakePlayer_")) {
+            String simple = c.getSimpleName();
+            if (simple.equals("FakePlayer") || simple.startsWith("FakePlayer_")) {
                 return true;
             }
         }
