@@ -59,7 +59,7 @@ public class SelectionRenderer {
         GL11.glDepthMask(false);
         GL11.glEnable(GL11.GL_BLEND);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        GL11.glLineWidth(1.5F);
+        GL11.glLineWidth(2.5F);
 
         Tessellator tess = Tessellator.instance;
         tess.startDrawing(GL11.GL_LINES);
