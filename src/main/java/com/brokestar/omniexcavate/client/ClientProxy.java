@@ -13,7 +13,6 @@
  */
 package com.brokestar.omniexcavate.client;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraftforge.common.MinecraftForge;
 
@@ -65,6 +64,11 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
         return excavateKey != null && excavateKey.getIsKeyPressed();
     }
 
+    /** True while the mode-cycle modifier is held; used by the HUD fade logic. */
+    public static boolean isModifierKeyDown() {
+        return cycleModifier != null && cycleModifier.getIsKeyPressed();
+    }
+
     /** Sends current key state if it changed; called each client tick. */
     public static void tickKeyState() {
         boolean pressed = excavateKey.getIsKeyPressed();
@@ -91,9 +95,10 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
         boolean next = event.dwheel > 0;
         OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(lastPressed, true));
         InfoPanel.displayMode = (InfoPanel.displayMode + (next ? 1 : -1) + 2) % 2;
+        // Pop the HUD up briefly so the change is visible even without R held.
+        InfoPanel.flashMode();
+        // DIAG (temporary): proves the wheel event path executed end to end.
+        OmniExcavate.LOG.info("DIAG wheel cycle: dwheel={} -> mode {}", event.dwheel, InfoPanel.displayMode);
         event.setCanceled(true);
     }
-
-    /** Client tick hook for wheel draining outside of tickKeyState ordering. */
-    public static void preClientTick(Minecraft mc) {}
 }

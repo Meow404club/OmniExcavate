@@ -21,6 +21,8 @@ import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
 
+import com.brokestar.omniexcavate.Config;
+
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.relauncher.Side;
@@ -39,6 +41,17 @@ public class InfoPanel extends Gui {
     /** Mode index mirrored from server sync for display. */
     public static volatile int displayMode;
     public static volatile boolean cooldownActive;
+    /** While set, the HUD stays visible even if neither key is held (mode-change pop-up). */
+    private static volatile long flashUntilMs;
+
+    public static void setDisplayMode(int mode) {
+        displayMode = mode;
+    }
+
+    /** Pops the HUD up for a moment so a mode change is visible without holding any key. */
+    public static void flashMode() {
+        flashUntilMs = System.currentTimeMillis() + 1500L;
+    }
 
     /** Colors matching FTBU's palette. */
     private static final int COL_ACTIVE = 0xA3BE8C;
@@ -52,7 +65,8 @@ public class InfoPanel extends Gui {
         if (event.phase != TickEvent.Phase.END) {
             return;
         }
-        boolean held = ClientProxy.isExcavateKeyDown();
+        boolean held = ClientProxy.isExcavateKeyDown() || ClientProxy.isModifierKeyDown()
+            || System.currentTimeMillis() < flashUntilMs;
         alpha = held ? Math.min(alpha + 0.1F, 1.0F) : Math.max(alpha - 0.1F, 0.0F);
     }
 
@@ -103,8 +117,7 @@ public class InfoPanel extends Gui {
     }
 
     private static String modeName() {
-        String[] modes = { "Vein", "Tunnel" };
-        return modes[displayMode % modes.length];
+        return Config.modeName(displayMode);
     }
 
     /** FTBU-style panel: translucent dark fill with a 1px lighter border. */

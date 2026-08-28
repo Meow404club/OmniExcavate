@@ -71,21 +71,24 @@ public final class ExcavationTracker {
     }
 
     public static void setKeyState(EntityPlayerMP player, boolean pressed) {
-        if (pressed == KEY_STATES.getOrDefault(player.getUniqueID(), false)) {
+        UUID id = player.getUniqueID();
+        if (pressed == KEY_STATES.getOrDefault(id, false)) {
             return;
         }
-        KEY_STATES.put(player.getUniqueID(), pressed);
+        KEY_STATES.put(id, pressed);
         if (!pressed) {
             // Key released: clear preview outline immediately.
-            OmniExcavate.NETWORK.sendTo(new SelectionSyncPacket(new ArrayList<>(), true), player);
+            OmniExcavate.NETWORK.sendTo(new SelectionSyncPacket(new ArrayList<>(), true, currentMode(id)), player);
         }
     }
 
     public static int cycleMode(EntityPlayerMP player) {
-        int next = (MODES.getOrDefault(player.getUniqueID(), 0) + 1) % Config.modeCount();
-        MODES.put(player.getUniqueID(), next);
+        UUID id = player.getUniqueID();
+        int next = (currentMode(id) + 1) % Config.modeCount();
+        MODES.put(id, next);
         // Mode change invalidates current preview; it refreshes on next tick.
-        OmniExcavate.NETWORK.sendTo(new SelectionSyncPacket(new ArrayList<>(), true), player);
+        // The packet also carries the new mode so the client HUD syncs back.
+        OmniExcavate.NETWORK.sendTo(new SelectionSyncPacket(new ArrayList<>(), true, next), player);
         return next;
     }
 
@@ -255,7 +258,7 @@ public final class ExcavationTracker {
         for (int[] p : selection) {
             data.add(new long[] { p[0], p[1], p[2] });
         }
-        OmniExcavate.NETWORK.sendTo(new SelectionSyncPacket(data, false), player);
+        OmniExcavate.NETWORK.sendTo(new SelectionSyncPacket(data, false, currentMode(player.getUniqueID())), player);
     }
 
     private static void breakOne(WorldServer world, EntityPlayerMP player, int x, int y, int z, Block b, int meta) {
@@ -291,7 +294,11 @@ public final class ExcavationTracker {
         for (int[] p : done) {
             data.add(new long[] { p[0], p[1], p[2] });
         }
-        OmniExcavate.NETWORK.sendTo(new SelectionSyncPacket(data, true), player);
+        OmniExcavate.NETWORK.sendTo(new SelectionSyncPacket(data, true, currentMode(player.getUniqueID())), player);
+    }
+
+    private static int currentMode(UUID id) {
+        return MODES.getOrDefault(id, 0);
     }
 
     /**
