@@ -72,8 +72,8 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
      * True while the mode-cycle modifier is held. Falls back to the raw
      * keyboard state: the KeyBinding pressed field is only refreshed by
      * keyboard events (and remapped by hodgepodge in GTNH packs), while the
-     * hardware state is context-independent - scroll events arrive before the
-     * keyboard section of the same tick, so the field can lag reality there.
+     * hardware state is context-independent. If the binding is a shift key,
+     * either physical shift counts (left/right are distinct keycodes).
      */
     public static boolean isModifierKeyDown() {
         if (cycleModifier == null) {
@@ -83,15 +83,28 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
             return true;
         }
         int code = cycleModifier.getKeyCode();
+        if (code == Keyboard.KEY_LSHIFT || code == Keyboard.KEY_RSHIFT) {
+            return Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
+        }
         return code != Keyboard.KEY_NONE && Keyboard.isKeyDown(code);
     }
 
-    /** DIAG (temporary): how the modifier reads through both mechanisms. */
+    /** DIAG (temporary): hardware state of every plausible modifier key. */
     private static String modifierDiag() {
         if (cycleModifier == null) {
             return "null";
         }
-        return "keybind=" + cycleModifier.getIsKeyPressed() + " hw=" + Keyboard.isKeyDown(cycleModifier.getKeyCode());
+        return "bind=" + cycleModifier.getKeyCode()
+            + " keybind="
+            + cycleModifier.getIsKeyPressed()
+            + " | LSHIFT="
+            + Keyboard.isKeyDown(Keyboard.KEY_LSHIFT)
+            + " RSHIFT="
+            + Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)
+            + " LCTRL="
+            + Keyboard.isKeyDown(Keyboard.KEY_LCONTROL)
+            + " RCTRL="
+            + Keyboard.isKeyDown(Keyboard.KEY_RCONTROL);
     }
 
     /** Sends current key state if it changed; called each client tick. */
@@ -102,7 +115,19 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
             OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(pressed, false));
         }
         pollWheelForMode();
+        diagLShiftTransitions();
     }
+
+    /** DIAG (temporary): proves whether the game ever sees the LShift press. */
+    private static void diagLShiftTransitions() {
+        boolean down = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT);
+        if (down != lastDiagLShift) {
+            lastDiagLShift = down;
+            OmniExcavate.LOG.info("DIAG LSHIFT hw state -> {}", down);
+        }
+    }
+
+    private static boolean lastDiagLShift = false;
 
     /**
      * Polling wheel channel: LWJGL's accumulated wheel delta (fed by
