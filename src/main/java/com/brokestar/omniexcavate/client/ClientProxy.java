@@ -81,7 +81,8 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
      */
     @SubscribeEvent
     public void onMouseScroll(net.minecraftforge.client.event.MouseEvent event) {
-        if (!event.buttonstate || event.button != -1 || event.dwheel == 0) {
+        // Wheel events report button=-1 with buttonstate=false (no button press).
+        if (event.button != -1 || event.dwheel == 0) {
             return;
         }
         if (cycleModifier == null || !cycleModifier.getIsKeyPressed()) {
