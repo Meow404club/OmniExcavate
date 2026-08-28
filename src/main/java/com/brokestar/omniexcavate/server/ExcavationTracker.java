@@ -272,6 +272,23 @@ public final class ExcavationTracker {
             MODES.getOrDefault(player.getUniqueID(), 0),
             Config.maxBlocks(player));
         if ((rayLogCounter++ % 100) == 0) {
+            StringBuilder neighbors = new StringBuilder();
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        if (dx == 0 && dy == 0 && dz == 0) continue;
+                        Block nb = world.getBlock(hit.blockX + dx, hit.blockY + dy, hit.blockZ + dz);
+                        if (nb == block) {
+                            neighbors.append(' ')
+                                .append(hit.blockX + dx)
+                                .append(',')
+                                .append(hit.blockY + dy)
+                                .append(',')
+                                .append(hit.blockZ + dz);
+                        }
+                    }
+                }
+            }
             OmniExcavate.LOG.info(
                 "OmniExcavate DIAG-S: preview ray hit " + block.getUnlocalizedName()
                     + " at "
@@ -282,7 +299,8 @@ public final class ExcavationTracker {
                     + hit.blockZ
                     + " -> "
                     + sel.size()
-                    + " matching blocks");
+                    + " matching; same-type neighbors:"
+                    + neighbors);
         }
         return sel;
     }
