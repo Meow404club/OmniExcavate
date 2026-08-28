@@ -71,6 +71,8 @@ public final class ExcavationTracker {
     }
 
     public static void setKeyState(EntityPlayerMP player, boolean pressed) {
+        OmniExcavate.LOG.info(
+            "OmniExcavate DIAG-S: server received key state " + pressed + " from " + player.getCommandSenderName());
         if (pressed == KEY_STATES.getOrDefault(player.getUniqueID(), false)) {
             return;
         }
@@ -111,8 +113,17 @@ public final class ExcavationTracker {
 
         // Live preview: recompute the selection under the crosshair every tick.
         List<int[]> selection = computeFromRaytrace(player);
+        if ((previewLogCounter++ % 100) == 0) {
+            OmniExcavate.LOG.info(
+                "OmniExcavate DIAG-S: server tick preview, key=" + KEY_STATES.getOrDefault(id, false)
+                    + ", aimedSelection="
+                    + selection.size()
+                    + " blocks");
+        }
         pushPreview(player, selection);
     }
+
+    private static int previewLogCounter;
 
     /**
      * Called from our event handler when the server confirmed a real player break.
@@ -121,6 +132,14 @@ public final class ExcavationTracker {
     public static void onOriginBreak(EntityPlayerMP player, int originX, int originY, int originZ, Block originBlock,
         int originMeta) {
         UUID id = player.getUniqueID();
+        OmniExcavate.LOG.info(
+            "OmniExcavate DIAG-S: origin break at " + originX
+                + ","
+                + originY
+                + ","
+                + originZ
+                + " keyHeld="
+                + KEY_STATES.getOrDefault(id, false));
         if (!KEY_STATES.getOrDefault(id, false) || breaking) {
             return;
         }
@@ -200,6 +219,8 @@ public final class ExcavationTracker {
         if (!done.isEmpty()) {
             // Authoritative self-heal: tell the client every position we changed. Even
             // if an individual S23 update was dropped or reordered, this fixes ghosts.
+            OmniExcavate.LOG.info(
+                "OmniExcavate DIAG-S: staged break batch done, blocks=" + done.size() + ", remaining=" + job.size());
             sendConfirm(player, done);
             LAST_BREAK_MS.put(player.getUniqueID(), System.currentTimeMillis());
         }
