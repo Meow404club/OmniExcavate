@@ -1,11 +1,11 @@
 # OmniExcavate
 
+English | [简体中文](README_zh_CN.md)
+
 Server-authoritative vein mining for **Minecraft 1.7.10** (Forge 10.13.4.1614).
 Hold one key to excavate an entire ore vein — with a design built from the
 ground up to avoid the ghost blocks (client/server desync) that older
 excavation mods suffer from.
-
-> 中文说明见下方 [中文说明](#中文说明)。
 
 <!-- omit in toc -->
 ## Features
@@ -100,14 +100,3 @@ GPL-3.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 OmniExcavate is an original work: mechanics were studied from publicly
 observable behavior of FTB-Ultimine (All Rights Reserved, © Feed The Beast
 Ltd) and OreExcavation; no source code from either project was copied.
-
-## 中文说明
-
-**OmniExcavate** 是一个 Minecraft 1.7.10 的连锁挖矿 mod，核心设计为**服务端权威**：
-客户端只上报按键状态，服务端计算选区、推送预览并通过标准游戏路径破坏方块，
-从架构上杜绝了老式连锁 mod 常见的幽灵方块（客户端/服务端不同步，TFC 世界会致命）。
-
-- **R 键**（长按）连锁挖矿，**V 键**循环切换模式：矿脉 / 隧道 / 宽隧道 / 3×3 立方 / 下行楼梯 / 上行楼梯
-- 挖掘时白色线框实时预览；挖出的物品与经验球聚合并放在你脚上方一格（不散落、不卡方块）
-- HUD 显示状态/模式/方块数量，配置项齐全（上限/距离/硬度/黑名单/空手连锁等，见上表）
-- 许可证 GPL-3.0；本 mod 为原创实现，仅研究了 FTB-Ultimine 与 OreExcavation 的公开行为机制，未复制任何源码
