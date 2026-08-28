@@ -46,8 +46,8 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
      * only a tap right after scrolling registers), so the modifier stays
      * active for a short sticky window after any sighting.
      */
-    private static long modifierLastSeenMs = -(MODIFIER_STICKY_MS + 1L);
     private static final long MODIFIER_STICKY_MS = 2000L;
+    private static long modifierLastSeenMs = -(MODIFIER_STICKY_MS + 1L);
 
     @Override
     public void init(FMLInitializationEvent event) {
