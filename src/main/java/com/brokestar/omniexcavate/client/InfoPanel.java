@@ -65,8 +65,7 @@ public class InfoPanel extends Gui {
         if (event.phase != TickEvent.Phase.END) {
             return;
         }
-        boolean held = ClientProxy.isExcavateKeyDown() || ClientProxy.isModifierKeyDown()
-            || System.currentTimeMillis() < flashUntilMs;
+        boolean held = ClientProxy.isExcavateKeyDown() || System.currentTimeMillis() < flashUntilMs;
         alpha = held ? Math.min(alpha + 0.1F, 1.0F) : Math.max(alpha - 0.1F, 0.0F);
     }
 

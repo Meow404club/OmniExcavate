@@ -43,7 +43,12 @@ public final class Config {
     private static Set<String> blockBlacklistSet = new HashSet<>();
     private static Set<String> toolBlacklistSet = new HashSet<>();
 
-    private static final String[] MODE_NAMES = { "Vein", "Tunnel" };
+    /**
+     * Mode registry, single source of truth for count, HUD names and the
+     * server-side selection dispatch (ExcavationTracker.computeSelection).
+     */
+    private static final String[] MODE_NAMES = { "Vein", "Tunnel", "Wide Tunnel", "Cube 3x3", "Stairs Down",
+        "Stairs Up" };
 
     private Config() {}
 

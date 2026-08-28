@@ -13,7 +13,6 @@
  */
 package com.brokestar.omniexcavate.network;
 
-import com.brokestar.omniexcavate.OmniExcavate;
 import com.brokestar.omniexcavate.server.ExcavationTracker;
 
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
@@ -58,9 +57,7 @@ public class KeyStatePacket implements IMessage {
                 // The new mode reaches the client HUD through SelectionSyncPacket
                 // (server-authoritative) - this server handler must never touch
                 // client-only classes.
-                int newMode = ExcavationTracker.cycleMode(ctx.getServerHandler().playerEntity);
-                // DIAG (temporary): proves the cycle packet reached the server.
-                OmniExcavate.LOG.info("DIAG cycleMode packet -> mode {}", newMode);
+                ExcavationTracker.cycleMode(ctx.getServerHandler().playerEntity);
             } else {
                 ExcavationTracker.setKeyState(ctx.getServerHandler().playerEntity, message.pressed);
             }

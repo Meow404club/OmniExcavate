@@ -26,6 +26,7 @@ import java.util.UUID;
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.WorldServer;
@@ -145,7 +146,8 @@ public final class ExcavationTracker {
             originBlock,
             originMeta,
             MODES.getOrDefault(id, 0),
-            Config.maxBlocks(player));
+            Config.maxBlocks(player),
+            horizontalFacing(player));
         if (selection.isEmpty()) {
             return;
         }
@@ -238,7 +240,8 @@ public final class ExcavationTracker {
             block,
             meta,
             MODES.getOrDefault(player.getUniqueID(), 0),
-            Config.maxBlocks(player));
+            Config.maxBlocks(player),
+            horizontalFacing(player));
         return sel;
     }
 
@@ -302,26 +305,45 @@ public final class ExcavationTracker {
     }
 
     /**
-     * Computes the blocks to excavate for the origin at (ox, oy, oz). Mode 0:
-     * full vein flood fill. Mode 1: tunnel - a 3-wide column through the
-     * matching blocks along the horizontal axis the player faces.
+     * Computes the blocks to excavate for the origin at (ox, oy, oz). The mode
+     * index dispatches into Config.MODE_NAMES: 0 = Vein (BFS flood), 1 = Tunnel
+     * (1x1 along the facing), 2 = Wide Tunnel (3x3 cross-section along the
+     * facing), 3 = Cube 3x3, 4 = Stairs Down, 5 = Stairs Up. Every candidate
+     * goes through the same seen/range/matches guards; the origin participates
+     * in every shape (outline + count include it; during a real break it is
+     * already air and skipped).
      */
     private static List<int[]> computeSelection(WorldServer world, int ox, int oy, int oz, Block origin, int originMeta,
-        int mode, int limit) {
+        int mode, int limit, EnumFacing facing) {
         List<int[]> result = new ArrayList<>();
         if (limit <= 0) {
             return result;
         }
-
-        if (mode == 1) {
-            return computeTunnel(world, ox, oy, oz, origin, originMeta, limit);
+        switch (mode) {
+            case 1:
+                return computeTunnel(world, ox, oy, oz, origin, originMeta, limit, facing, false);
+            case 2:
+                return computeTunnel(world, ox, oy, oz, origin, originMeta, limit, facing, true);
+            case 3:
+                return computeCube(world, ox, oy, oz, origin, originMeta, limit);
+            case 4:
+                return computeStairs(world, ox, oy, oz, origin, originMeta, limit, facing, true);
+            case 5:
+                return computeStairs(world, ox, oy, oz, origin, originMeta, limit, facing, false);
+            default:
+                return computeVein(world, ox, oy, oz, origin, originMeta, limit);
         }
+    }
 
+    /** Mode 0: BFS flood fill through every connected matching neighbor. */
+    private static List<int[]> computeVein(WorldServer world, int ox, int oy, int oz, Block origin, int originMeta,
+        int limit) {
+        List<int[]> result = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
         Deque<int[]> queue = new ArrayDeque<>();
         enqueue(queue, seen, ox, oy, oz, world, origin, originMeta, ox, oy, oz);
-        // Origin itself is already broken/aimed and must not appear in the result,
-        // but it still seeds the BFS expansion - skipping it before expanding the
+        // Origin itself is already broken/aimed and must not appear twice, but it
+        // still seeds the BFS expansion - skipping it before expanding the
         // neighbors would end the flood fill immediately with an empty selection.
         while (!queue.isEmpty() && result.size() < limit) {
             int[] cur = queue.poll();
@@ -344,62 +366,97 @@ public final class ExcavationTracker {
                     }
                 }
             }
-            // Origin participates in the BFS expansion and IS reported (preview
-            // outlines + block count include it); during an actual break the
-            // vanilla break of the origin block is detected via isAir skip.
             result.add(cur);
         }
         return result;
     }
 
+    /** Modes 1/2: 1x1 or 3x3 cross-section swept along the horizontal facing. */
     private static List<int[]> computeTunnel(WorldServer world, int ox, int oy, int oz, Block origin, int originMeta,
-        int limit) {
+        int limit, EnumFacing facing, boolean wide) {
         List<int[]> result = new ArrayList<>();
-        // 3x3 cross-section swept along each horizontal axis, both directions,
-        // collecting matching cells up to the limit.
-        int[][] axes = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
         Set<Long> seen = new HashSet<>();
-        for (int[] axis : axes) {
-            for (int step = 0; step < Config.tunnelDepth() && result.size() < limit; step++) {
-                int cx = ox + axis[0] * step;
-                int cy = oy;
-                int cz = oz + axis[2] * step;
-                for (int dx = -1; dx <= 1; dx++) {
-                    for (int dy = -1; dy <= 1; dy++) {
-                        for (int dz = -1; dz <= 1; dz++) {
-                            int x = cx + dx;
-                            int y = cy + dy;
-                            int z = cz + dz;
-                            if (axis[0] != 0 && dz != 0) {
-                                continue; // keep cross-section perpendicular to X axis
-                            }
-                            if (axis[2] != 0 && dx != 0) {
-                                continue; // keep cross-section perpendicular to Z axis
-                            }
-                            if (step == 0 && x == ox && y == oy && z == oz) {
-                                continue; // origin handled by vanilla
-                            }
-                            long key = pack(x, y, z);
-                            if (!seen.add(key)) {
-                                continue;
-                            }
-                            double distSq = square(x - ox) + square(y - oy) + square(z - oz);
-                            if (distSq > Config.maxRangeSq()) {
-                                continue;
-                            }
-                            if (!matches(world, x, y, z, origin, originMeta)) {
-                                continue;
-                            }
-                            result.add(new int[] { x, y, z });
-                            if (result.size() >= limit) {
-                                return result;
-                            }
-                        }
-                    }
+        boolean alongX = facing.getFrontOffsetX() != 0;
+        int depth = Math.min(Config.tunnelDepth(), limit);
+        for (int step = 0; step < depth && result.size() < limit; step++) {
+            int cx = ox + facing.getFrontOffsetX() * step;
+            int cy = oy;
+            int cz = oz + facing.getFrontOffsetZ() * step;
+            if (!wide) {
+                // 1x1 tunnel stops at the first non-matching block ahead.
+                if (step > 0 && !matches(world, cx, cy, cz, origin, originMeta)) {
+                    break;
+                }
+                addShapeCell(world, result, seen, cx, cy, cz, origin, originMeta, ox, oy, oz, limit);
+                continue;
+            }
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dp = -1; dp <= 1; dp++) {
+                    int x = alongX ? cx : cx + dp;
+                    int y = cy + dy;
+                    int z = alongX ? cz + dp : cz;
+                    addShapeCell(world, result, seen, x, y, z, origin, originMeta, ox, oy, oz, limit);
                 }
             }
         }
         return result;
+    }
+
+    /** Mode 3: solid 3x3x3 cube around the origin. */
+    private static List<int[]> computeCube(WorldServer world, int ox, int oy, int oz, Block origin, int originMeta,
+        int limit) {
+        List<int[]> result = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (int dx = -1; dx <= 1 && result.size() < limit; dx++) {
+            for (int dy = -1; dy <= 1 && result.size() < limit; dy++) {
+                for (int dz = -1; dz <= 1 && result.size() < limit; dz++) {
+                    addShapeCell(world, result, seen, ox + dx, oy + dy, oz + dz, origin, originMeta, ox, oy, oz, limit);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Modes 4/5: staircase descending (down) or ascending (up) along the facing. */
+    private static List<int[]> computeStairs(WorldServer world, int ox, int oy, int oz, Block origin, int originMeta,
+        int limit, EnumFacing facing, boolean down) {
+        List<int[]> result = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        int depth = Math.min(Config.tunnelDepth(), limit);
+        for (int step = 0; step < depth && result.size() < limit; step++) {
+            int x = ox + facing.getFrontOffsetX() * step;
+            int z = oz + facing.getFrontOffsetZ() * step;
+            int y = oy + (down ? -step : step);
+            // The stair cell plus the one above it keep a walkable 2-high passage.
+            addShapeCell(world, result, seen, x, y, z, origin, originMeta, ox, oy, oz, limit);
+            addShapeCell(world, result, seen, x, y + 1, z, origin, originMeta, ox, oy, oz, limit);
+        }
+        return result;
+    }
+
+    /** Shared guard + add for all shape-based modes (vein uses enqueue instead). */
+    private static void addShapeCell(WorldServer world, List<int[]> result, Set<Long> seen, int x, int y, int z,
+        Block origin, int originMeta, int ox, int oy, int oz, int limit) {
+        if (result.size() >= limit || !seen.add(pack(x, y, z))) {
+            return;
+        }
+        double distSq = square(x - ox) + square(y - oy) + square(z - oz);
+        if (distSq > Config.maxRangeSq()) {
+            return;
+        }
+        if (!matches(world, x, y, z, origin, originMeta)) {
+            return;
+        }
+        result.add(new int[] { x, y, z });
+    }
+
+    /** Dominant horizontal axis of the player's look vector (pitch independent). */
+    private static EnumFacing horizontalFacing(EntityPlayerMP player) {
+        Vec3 look = player.getLook(1.0F);
+        if (Math.abs(look.xCoord) >= Math.abs(look.zCoord)) {
+            return look.xCoord > 0 ? EnumFacing.EAST : EnumFacing.WEST;
+        }
+        return look.zCoord > 0 ? EnumFacing.SOUTH : EnumFacing.NORTH;
     }
 
     private static boolean enqueue(Deque<int[]> queue, Set<Long> seen, int x, int y, int z, WorldServer world,
