@@ -18,7 +18,6 @@ import net.minecraft.client.settings.KeyBinding;
 import net.minecraftforge.common.MinecraftForge;
 
 import org.lwjgl.input.Keyboard;
-import org.lwjgl.input.Mouse;
 
 import com.brokestar.omniexcavate.OmniExcavate;
 import com.brokestar.omniexcavate.network.KeyStatePacket;
@@ -27,6 +26,7 @@ import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.eventhandler.EventBus;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
@@ -55,6 +55,7 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
             .bus();
         fmlBus.register(new ClientEvents());
         fmlBus.register(new InfoPanel());
+        MinecraftForge.EVENT_BUS.register(this);
         MinecraftForge.EVENT_BUS.register(new SelectionRenderer());
         OmniExcavate.LOG.info("OmniExcavate client hooks registered (R = excavate, Shift+Wheel = mode)");
     }
@@ -71,31 +72,25 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
             lastPressed = pressed;
             OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(pressed, false));
         }
-        pollScrollForMode();
     }
 
-    /** FTB style: while holding the modifier, the wheel cycles modes. */
-    private static void pollScrollForMode() {
-        if (!cycleModifier.getIsKeyPressed() || !Mouse.hasWheel()) {
+    /**
+     * FTB style: while holding the modifier, the wheel cycles modes. Fired from
+     * Forge's MouseEvent (per raw mouse event, Forge bus). Canceling the event
+     * also stops the vanilla hotbar scroll, so behavior matches FTB-Ultimine.
+     */
+    @SubscribeEvent
+    public void onMouseScroll(net.minecraftforge.client.event.MouseEvent event) {
+        if (!event.buttonstate || event.button != -1 || event.dwheel == 0) {
             return;
         }
-        int wheel = Mouse.getDWheel();
-        if (wheel == 0) {
+        if (cycleModifier == null || !cycleModifier.getIsKeyPressed()) {
             return;
         }
-        boolean next = wheel > 0;
+        boolean next = event.dwheel > 0;
         OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(lastPressed, true));
-        // Preview will refresh from server; locally nudge the panel mode indicator.
-        InfoPanel.setDisplayMode((InfoPanel.displayMode + (next ? 1 : -1) + 2) % 2);
-        // Consume remaining wheel delta so it doesn't hotbar-switch.
-        while (Mouse.getDWheel() != 0) {
-            // drain
-        }
-    }
-
-    /** Suppresses hotbar switching while the mode modifier is held. */
-    public static boolean shouldSuppressHotbarScroll() {
-        return cycleModifier.getIsKeyPressed();
+        InfoPanel.displayMode = (InfoPanel.displayMode + (next ? 1 : -1) + 2) % 2;
+        event.setCanceled(true);
     }
 
     /** Client tick hook for wheel draining outside of tickKeyState ordering. */

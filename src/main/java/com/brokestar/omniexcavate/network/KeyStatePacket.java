@@ -55,7 +55,7 @@ public class KeyStatePacket implements IMessage {
         public IMessage onMessage(KeyStatePacket message, MessageContext ctx) {
             if (message.cycleMode) {
                 int newMode = ExcavationTracker.cycleMode(ctx.getServerHandler().playerEntity);
-                com.brokestar.omniexcavate.client.InfoPanel.setDisplayMode(newMode);
+                com.brokestar.omniexcavate.client.InfoPanel.displayMode = newMode;
             } else {
                 ExcavationTracker.setKeyState(ctx.getServerHandler().playerEntity, message.pressed);
             }

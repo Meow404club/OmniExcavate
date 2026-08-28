@@ -318,7 +318,6 @@ public final class ExcavationTracker {
         // neighbors would end the flood fill immediately with an empty selection.
         while (!queue.isEmpty() && result.size() < limit) {
             int[] cur = queue.poll();
-            boolean isOrigin = cur[0] == ox && cur[1] == oy && cur[2] == oz;
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dy = -1; dy <= 1; dy++) {
                     for (int dz = -1; dz <= 1; dz++) {
@@ -338,9 +337,10 @@ public final class ExcavationTracker {
                     }
                 }
             }
-            if (!isOrigin) {
-                result.add(cur);
-            }
+            // Origin participates in the BFS expansion and IS reported (preview
+            // outlines + block count include it); during an actual break the
+            // vanilla break of the origin block is detected via isAir skip.
+            result.add(cur);
         }
         return result;
     }

@@ -18,10 +18,8 @@ import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
-import net.minecraft.util.EnumChatFormatting;
-
-import org.lwjgl.opengl.GL11;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
@@ -29,25 +27,25 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
 /**
- * FTB-Ultimine style info panel in the top-left corner: status line, current
- * mode, block count of the server-pushed selection, and a cooldown progress
- * bar. Fades in/out with the excavate key like the original.
+ * FTB-Ultimine style info panel, top-left: status line (colored), mode name,
+ * selected block count and a cooldown progress bar. Layout and palette follow
+ * FTBU: dark translucent panel, white body text, one colored accent line per
+ * state, everything fading with the excavate key.
  */
 @SideOnly(Side.CLIENT)
-public class InfoPanel {
+public class InfoPanel extends Gui {
 
     private float alpha;
     /** Mode index mirrored from server sync for display. */
     public static volatile int displayMode;
-    private static volatile boolean cooldownActive;
+    public static volatile boolean cooldownActive;
 
-    public static void setDisplayMode(int mode) {
-        displayMode = mode;
-    }
-
-    public static void setCooldownActive(boolean active) {
-        cooldownActive = active;
-    }
+    /** Colors matching FTBU's palette. */
+    private static final int COL_ACTIVE = 0xA3BE8C;
+    private static final int COL_COOLDOWN = 0xBFBF6C;
+    private static final int COL_INACTIVE = 0xBF616A;
+    private static final int COL_BODY = 0xECEFF4;
+    private static final int COL_MODE = 0xEBCB8B;
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
@@ -68,60 +66,40 @@ public class InfoPanel {
             return;
         }
         FontRenderer font = mc.fontRenderer;
-        ScaledResolution res = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+        new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
 
-        List<String> lines = new ArrayList<>();
-        boolean hasSelection = ClientSelectionCache.getPreview()
-            .size() > 0;
+        List<Line> lines = new ArrayList<>();
+        int blocks = ClientSelectionCache.getPreview()
+            .size();
         if (cooldownActive) {
-            lines.add(EnumChatFormatting.YELLOW + "Excavate: cooling down");
-        } else if (hasSelection) {
-            lines.add(EnumChatFormatting.GREEN + "Excavate: active");
+            lines.add(new Line("Excavate: cooling down", COL_COOLDOWN));
+        } else if (blocks > 0) {
+            lines.add(new Line("Excavate: active", COL_ACTIVE));
         } else {
-            lines.add(EnumChatFormatting.RED + "Excavate: no target");
+            lines.add(new Line("Excavate: no target", COL_INACTIVE));
         }
-        lines.add(EnumChatFormatting.WHITE + "Mode: " + EnumChatFormatting.YELLOW + modeName());
-        if (hasSelection) {
-            lines.add(
-                EnumChatFormatting.WHITE + "Blocks: "
-                    + EnumChatFormatting.AQUA
-                    + ClientSelectionCache.getPreview()
-                        .size());
+        lines.add(new Line("Mode: " + modeName(), COL_MODE));
+        if (blocks > 0) {
+            lines.add(new Line(blocks + " block" + (blocks == 1 ? "" : "s"), COL_BODY));
         }
 
-        int pad = 3;
         int lineHeight = font.FONT_HEIGHT + 1;
-        int width = 0;
-        for (String l : lines) {
-            width = Math.max(width, font.getStringWidth(l));
+        int textWidth = 0;
+        for (Line l : lines) {
+            textWidth = Math.max(textWidth, font.getStringWidth(l.text));
         }
-        int boxW = width + pad * 2;
-        int boxH = lines.size() * lineHeight + pad * 2;
+        int inset = 3;
+        int boxW = textWidth + inset * 2;
+        int boxH = lines.size() * lineHeight + inset * 2 - 1;
+        float a = alpha;
 
-        GL11.glPushAttrib(GL11.GL_ENABLE_BIT);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glDisable(GL11.GL_TEXTURE_2D);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        drawPanel(0, 0, boxW, boxH, a);
 
-        // Panel background + border, FTB style dark gray.
-        float a = 0.55F * alpha;
-        GL11.glColor4f(0.12F, 0.13F, 0.15F, a);
-        drawRect(-1, -1, boxW + 1, boxH + 1);
-        GL11.glColor4f(0.45F, 0.47F, 0.50F, a);
-        drawRect(-1, -1, boxW + 1, pad);
-        drawRect(-1, boxH - pad, boxW + 1, boxH + 1);
-        drawRect(-1, -1, pad, boxH + 1);
-        drawRect(boxW + 1 - pad, -1, boxW + 1, boxH + 1);
-
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        int y = pad;
-        for (String l : lines) {
-            font.drawStringWithShadow(l, pad, y, ((int) (0xECEFF4 * alpha) << 8) | (int) (255 * alpha));
+        int y = inset;
+        for (Line l : lines) {
+            font.drawStringWithShadow(l.text, inset, y, argb(l.color, a));
             y += lineHeight;
         }
-
-        GL11.glColor4f(1f, 1f, 1f, 1f);
-        GL11.glPopAttrib();
     }
 
     private static String modeName() {
@@ -129,12 +107,34 @@ public class InfoPanel {
         return modes[displayMode % modes.length];
     }
 
-    private static void drawRect(float x0, float y0, float x1, float y1) {
-        GL11.glBegin(GL11.GL_QUADS);
-        GL11.glVertex2f(x0, y1);
-        GL11.glVertex2f(x1, y1);
-        GL11.glVertex2f(x1, y0);
-        GL11.glVertex2f(x0, y0);
-        GL11.glEnd();
+    /** FTBU-style panel: translucent dark fill with a 1px lighter border. */
+    private void drawPanel(int x0, int y0, int x1, int y1, float a) {
+        int fill = ((int) (0.5f * a * 255) << 24) | 0x1A1C20;
+        int border = ((int) (0.6f * a * 255) << 24) | 0x8D9198;
+        Gui.drawRect(x0, y0, x1, y1, fill);
+        Gui.drawRect(x0, y0, x1, y0 + 1, border);
+        Gui.drawRect(x0, y1 - 1, x1, y1, border);
+        Gui.drawRect(x0, y0, x0 + 1, y1, border);
+        Gui.drawRect(x1 - 1, y0, x1, y1, border);
+    }
+
+    /** Packs ARGB with alpha applied to a solid RGB color. */
+    private static int argb(int rgb, float a) {
+        int r = (rgb >> 16) & 0xFF;
+        int g = (rgb >> 8) & 0xFF;
+        int b = rgb & 0xFF;
+        int ai = (int) (a * 255.0f);
+        return (ai << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private static class Line {
+
+        final String text;
+        final int color;
+
+        Line(String text, int color) {
+            this.text = text;
+            this.color = color;
+        }
     }
 }
