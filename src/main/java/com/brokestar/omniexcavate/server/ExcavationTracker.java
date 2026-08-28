@@ -161,6 +161,8 @@ public final class ExcavationTracker {
             originMeta,
             MODES.getOrDefault(id, 0),
             Config.maxBlocks(player));
+        OmniExcavate.LOG
+            .info("OmniExcavate DIAG-S: origin selection computed = " + selection.size() + " blocks around origin");
         if (selection.isEmpty()) {
             return;
         }
@@ -190,10 +192,20 @@ public final class ExcavationTracker {
                 }
                 float hardness = b.getBlockHardness(world, pos[0], pos[1], pos[2]);
                 if (!player.capabilities.isCreativeMode && (hardness < 0 || hardness > Config.maxHardness())) {
+                    OmniExcavate.LOG.info(
+                        "OmniExcavate DIAG-S: skip(hardness " + hardness + ") " + pos[0] + "," + pos[1] + "," + pos[2]);
                     job.poll();
                     continue;
                 }
                 if (!Config.ignoreTool() && !canPlayerHarvest(player, b)) {
+                    OmniExcavate.LOG.info(
+                        "OmniExcavate DIAG-S: skip(no harvest) " + pos[0]
+                            + ","
+                            + pos[1]
+                            + ","
+                            + pos[2]
+                            + " "
+                            + b.getUnlocalizedName());
                     job.poll();
                     continue;
                 }
@@ -239,6 +251,9 @@ public final class ExcavationTracker {
     private static List<int[]> computeFromRaytrace(EntityPlayerMP player) {
         MovingObjectPosition hit = raytrace(player);
         if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) {
+            if ((rayMissCounter++ % 100) == 0) {
+                OmniExcavate.LOG.info("OmniExcavate DIAG-S: preview raytrace MISS (hit=" + hit + ")");
+            }
             return new ArrayList<>();
         }
         WorldServer world = (WorldServer) player.worldObj;
@@ -247,7 +262,7 @@ public final class ExcavationTracker {
         if (block.isAir(world, hit.blockX, hit.blockY, hit.blockZ)) {
             return new ArrayList<>();
         }
-        return computeSelection(
+        List<int[]> sel = computeSelection(
             world,
             hit.blockX,
             hit.blockY,
@@ -256,7 +271,24 @@ public final class ExcavationTracker {
             meta,
             MODES.getOrDefault(player.getUniqueID(), 0),
             Config.maxBlocks(player));
+        if ((rayLogCounter++ % 100) == 0) {
+            OmniExcavate.LOG.info(
+                "OmniExcavate DIAG-S: preview ray hit " + block.getUnlocalizedName()
+                    + " at "
+                    + hit.blockX
+                    + ","
+                    + hit.blockY
+                    + ","
+                    + hit.blockZ
+                    + " -> "
+                    + sel.size()
+                    + " matching blocks");
+        }
+        return sel;
     }
+
+    private static int rayMissCounter;
+    private static int rayLogCounter;
 
     private static MovingObjectPosition raytrace(EntityPlayerMP player) {
         double reach = player.capabilities.isCreativeMode ? 5.0D : 4.5D;
