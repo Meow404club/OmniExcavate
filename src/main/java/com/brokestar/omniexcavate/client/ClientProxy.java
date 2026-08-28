@@ -68,9 +68,30 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
         return excavateKey != null && excavateKey.getIsKeyPressed();
     }
 
-    /** True while the mode-cycle modifier is held; used by the HUD fade logic. */
+    /**
+     * True while the mode-cycle modifier is held. Falls back to the raw
+     * keyboard state: the KeyBinding pressed field is only refreshed by
+     * keyboard events (and remapped by hodgepodge in GTNH packs), while the
+     * hardware state is context-independent - scroll events arrive before the
+     * keyboard section of the same tick, so the field can lag reality there.
+     */
     public static boolean isModifierKeyDown() {
-        return cycleModifier != null && cycleModifier.getIsKeyPressed();
+        if (cycleModifier == null) {
+            return false;
+        }
+        if (cycleModifier.getIsKeyPressed()) {
+            return true;
+        }
+        int code = cycleModifier.getKeyCode();
+        return code != Keyboard.KEY_NONE && Keyboard.isKeyDown(code);
+    }
+
+    /** DIAG (temporary): how the modifier reads through both mechanisms. */
+    private static String modifierDiag() {
+        if (cycleModifier == null) {
+            return "null";
+        }
+        return "keybind=" + cycleModifier.getIsKeyPressed() + " hw=" + Keyboard.isKeyDown(cycleModifier.getKeyCode());
     }
 
     /** Sends current key state if it changed; called each client tick. */
@@ -121,7 +142,9 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
         if (event.button != -1 || event.dwheel == 0) {
             return;
         }
-        if (cycleModifier == null || !cycleModifier.getIsKeyPressed()) {
+        if (!isModifierKeyDown()) {
+            // DIAG (temporary): shows why the modifier read as not-held.
+            OmniExcavate.LOG.info("DIAG wheel rejected: {}", modifierDiag());
             return;
         }
         long now = System.currentTimeMillis();
