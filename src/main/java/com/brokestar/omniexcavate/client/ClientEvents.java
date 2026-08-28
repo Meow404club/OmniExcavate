@@ -22,14 +22,27 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 
 public class ClientEvents {
 
+    private int tickCounter;
+    private boolean loggedOnce;
+
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
+        // DIAGNOSTIC BUILD: unconditional first-tick log proves whether this
+        // handler is ever invoked, independent of phase/player/network guards.
+        if (!loggedOnce) {
+            loggedOnce = true;
+            OmniExcavate.LOG.info("OmniExcavate DIAG: first ClientTickEvent received, phase=" + event.phase);
+        }
         if (event.phase != TickEvent.Phase.END) {
             return;
         }
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer == null || OmniExcavate.NETWORK == null) {
             return;
+        }
+        if ((++tickCounter % 200) == 0) {
+            OmniExcavate.LOG
+                .info("OmniExcavate DIAG: tick alive, key pressed=" + ClientProxy.excavateKey.getIsKeyPressed());
         }
         ClientProxy.tickKeyState();
     }

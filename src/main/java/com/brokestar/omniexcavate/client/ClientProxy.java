@@ -56,9 +56,11 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
         boolean pressed = excavateKey.getIsKeyPressed();
         if (pressed != lastPressed) {
             lastPressed = pressed;
+            OmniExcavate.LOG.info("OmniExcavate DIAG: key state changed -> " + pressed + ", sending packet");
             OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(pressed, false));
         }
         if (cycleModeKey.isPressed()) {
+            OmniExcavate.LOG.info("OmniExcavate DIAG: cycle key pressed, sending packet");
             OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(lastPressed, true));
         }
     }
