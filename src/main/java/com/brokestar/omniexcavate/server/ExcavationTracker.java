@@ -27,7 +27,6 @@ import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.EnumFacing;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.WorldServer;
@@ -70,6 +69,9 @@ public final class ExcavationTracker {
 
     /** Set while our own break path is running; guards against BreakEvent re-entry. */
     private static boolean breaking = false;
+
+    /** Whether the current job started with a tool in hand (tool-break stop only then). */
+    private static final Map<UUID, Boolean> JOB_HAD_TOOL = new HashMap<>();
 
     private ExcavationTracker() {}
 
@@ -154,12 +156,13 @@ public final class ExcavationTracker {
             originMeta,
             MODES.getOrDefault(id, 0),
             Config.maxBlocks(player),
-            horizontalFacing(player));
+            player);
         if (selection.isEmpty()) {
             return;
         }
 
         Deque<int[]> job = new ArrayDeque<>(selection);
+        JOB_HAD_TOOL.put(id, player.getHeldItem() != null);
         ACTIVE_JOBS.put(id, job);
         stepJob(player, job);
         if (job.isEmpty()) {
@@ -187,7 +190,8 @@ public final class ExcavationTracker {
                     job.poll();
                     continue;
                 }
-                if (!Config.ignoreTool() && !canPlayerHarvest(player, b)) {
+                boolean bareHand = player.getHeldItem() == null;
+                if (!Config.ignoreTool() && !(bareHand && Config.emptyHandCanChain()) && !canPlayerHarvest(player, b)) {
                     job.poll();
                     continue;
                 }
@@ -196,7 +200,10 @@ public final class ExcavationTracker {
                 done.add(job.poll());
 
                 ItemStack tool = player.getHeldItem();
-                if (tool == null && Config.stopWhenToolBreaks()) {
+                // Only a job that started WITH a tool can have it break mid-way;
+                // a bare hand (emptyHandCanChain) must not read as a broken tool.
+                if (tool == null && Config.stopWhenToolBreaks()
+                    && JOB_HAD_TOOL.getOrDefault(player.getUniqueID(), false)) {
                     job.clear();
                     break;
                 }
@@ -278,7 +285,7 @@ public final class ExcavationTracker {
             meta,
             MODES.getOrDefault(player.getUniqueID(), 0),
             Config.maxBlocks(player),
-            horizontalFacing(player));
+            player);
         return sel;
     }
 
@@ -352,22 +359,22 @@ public final class ExcavationTracker {
      * (outline + count include it; during a real break it is already air).
      */
     private static List<int[]> computeSelection(WorldServer world, int ox, int oy, int oz, Block origin, int originMeta,
-        int mode, int limit, EnumFacing facing) {
+        int mode, int limit, EntityPlayerMP player) {
         List<int[]> result = new ArrayList<>();
         if (limit <= 0) {
             return result;
         }
         switch (mode) {
             case 1:
-                return computeTunnel(world, ox, oy, oz, origin, originMeta, limit, facing, false);
+                return computeTunnel(world, ox, oy, oz, origin, originMeta, limit, lookStep(player), false);
             case 2:
-                return computeTunnel(world, ox, oy, oz, origin, originMeta, limit, facing, true);
+                return computeTunnel(world, ox, oy, oz, origin, originMeta, limit, lookStep(player), true);
             case 3:
                 return computeCube(world, ox, oy, oz, origin, originMeta, limit);
             case 4:
-                return computeStairs(world, ox, oy, oz, origin, originMeta, limit, facing, true);
+                return computeStairs(world, ox, oy, oz, origin, originMeta, limit, horizontalStep(player), true);
             case 5:
-                return computeStairs(world, ox, oy, oz, origin, originMeta, limit, facing, false);
+                return computeStairs(world, ox, oy, oz, origin, originMeta, limit, horizontalStep(player), false);
             default:
                 return computeVein(world, ox, oy, oz, origin, originMeta, limit);
         }
@@ -409,27 +416,80 @@ public final class ExcavationTracker {
         return result;
     }
 
-    /** Modes 1/2: 1x1 or 3x3 cross-section swept along the horizontal facing. */
+    /**
+     * Modes 1/2: 1x1 or 3x3 cross-section swept along the look step, which
+     * follows pitch - looking down tunnels straight down. The cross-section
+     * spans the two axes perpendicular to the step axis.
+     */
     private static List<int[]> computeTunnel(WorldServer world, int ox, int oy, int oz, Block origin, int originMeta,
-        int limit, EnumFacing facing, boolean wide) {
+        int limit, int[] step, boolean wide) {
         List<int[]> result = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
-        boolean alongX = facing.getFrontOffsetX() != 0;
         int depth = Math.min(Config.tunnelDepth(), limit);
-        for (int step = 0; step < depth && result.size() < limit; step++) {
-            int cx = ox + facing.getFrontOffsetX() * step;
-            int cy = oy;
-            int cz = oz + facing.getFrontOffsetZ() * step;
+        for (int i = 0; i < depth && result.size() < limit; i++) {
+            int cx = ox + step[0] * i;
+            int cy = oy + step[1] * i;
+            int cz = oz + step[2] * i;
             if (!wide) {
                 addShapeCell(world, result, seen, cx, cy, cz, origin, originMeta, ox, oy, oz, limit, false);
                 continue;
             }
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dp = -1; dp <= 1; dp++) {
-                    int x = alongX ? cx : cx + dp;
-                    int y = cy + dy;
-                    int z = alongX ? cz + dp : cz;
-                    addShapeCell(world, result, seen, x, y, z, origin, originMeta, ox, oy, oz, limit, false);
+            if (step[0] != 0) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        addShapeCell(
+                            world,
+                            result,
+                            seen,
+                            cx,
+                            cy + dy,
+                            cz + dz,
+                            origin,
+                            originMeta,
+                            ox,
+                            oy,
+                            oz,
+                            limit,
+                            false);
+                    }
+                }
+            } else if (step[1] != 0) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        addShapeCell(
+                            world,
+                            result,
+                            seen,
+                            cx + dx,
+                            cy,
+                            cz + dz,
+                            origin,
+                            originMeta,
+                            ox,
+                            oy,
+                            oz,
+                            limit,
+                            false);
+                    }
+                }
+            } else {
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        addShapeCell(
+                            world,
+                            result,
+                            seen,
+                            cx + dx,
+                            cy + dy,
+                            cz,
+                            origin,
+                            originMeta,
+                            ox,
+                            oy,
+                            oz,
+                            limit,
+                            false);
+                    }
                 }
             }
         }
@@ -464,19 +524,21 @@ public final class ExcavationTracker {
         return result;
     }
 
-    /** Modes 4/5: staircase descending (down) or ascending (up) along the facing. */
+    /**
+     * Modes 4/5: single-layer staircase descending (down) or ascending (up)
+     * along the dominant horizontal direction, FTBU-style - one block per
+     * step, so repeated excavations extend the stairs naturally.
+     */
     private static List<int[]> computeStairs(WorldServer world, int ox, int oy, int oz, Block origin, int originMeta,
-        int limit, EnumFacing facing, boolean down) {
+        int limit, int[] fwd, boolean down) {
         List<int[]> result = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
         int depth = Math.min(Config.tunnelDepth(), limit);
-        for (int step = 0; step < depth && result.size() < limit; step++) {
-            int x = ox + facing.getFrontOffsetX() * step;
-            int z = oz + facing.getFrontOffsetZ() * step;
-            int y = oy + (down ? -step : step);
-            // The stair cell plus the one above it keep a walkable 2-high passage.
+        for (int i = 0; i < depth && result.size() < limit; i++) {
+            int x = ox + fwd[0] * i;
+            int z = oz + fwd[2] * i;
+            int y = oy + (down ? -i : i);
             addShapeCell(world, result, seen, x, y, z, origin, originMeta, ox, oy, oz, limit, false);
-            addShapeCell(world, result, seen, x, y + 1, z, origin, originMeta, ox, oy, oz, limit, false);
         }
         return result;
     }
@@ -514,13 +576,33 @@ public final class ExcavationTracker {
         result.add(new int[] { x, y, z });
     }
 
-    /** Dominant horizontal axis of the player's look vector (pitch independent). */
-    private static EnumFacing horizontalFacing(EntityPlayerMP player) {
+    /**
+     * Unit step along the dominant axis of the look vector, including pitch -
+     * looking down steps straight down. Explicit deltas from the look vector
+     * on purpose: 1.7.10's EnumFacing carries inverted east/west offsets
+     * (EAST has frontOffsetX = -1), so enum offsets must not be trusted here.
+     */
+    private static int[] lookStep(EntityPlayerMP player) {
+        Vec3 look = player.getLook(1.0F);
+        double ax = Math.abs(look.xCoord);
+        double ay = Math.abs(look.yCoord);
+        double az = Math.abs(look.zCoord);
+        if (ax >= ay && ax >= az) {
+            return new int[] { look.xCoord > 0 ? 1 : -1, 0, 0 };
+        }
+        if (ay >= ax && ay >= az) {
+            return new int[] { 0, look.yCoord > 0 ? 1 : -1, 0 };
+        }
+        return new int[] { 0, 0, look.zCoord > 0 ? 1 : -1 };
+    }
+
+    /** Unit step along the dominant horizontal axis (stairs always advance sideways). */
+    private static int[] horizontalStep(EntityPlayerMP player) {
         Vec3 look = player.getLook(1.0F);
         if (Math.abs(look.xCoord) >= Math.abs(look.zCoord)) {
-            return look.xCoord > 0 ? EnumFacing.EAST : EnumFacing.WEST;
+            return new int[] { look.xCoord > 0 ? 1 : -1, 0, 0 };
         }
-        return look.zCoord > 0 ? EnumFacing.SOUTH : EnumFacing.NORTH;
+        return new int[] { 0, 0, look.zCoord > 0 ? 1 : -1 };
     }
 
     private static boolean enqueue(Deque<int[]> queue, Set<Long> seen, int x, int y, int z, WorldServer world,
@@ -574,6 +656,7 @@ public final class ExcavationTracker {
         MODES.remove(id);
         ACTIVE_JOBS.remove(id);
         LAST_BREAK_MS.remove(id);
+        JOB_HAD_TOOL.remove(id);
         // A mid-operation logout abandons any buffered drops - if another
         // player is excavating at the same instant this also clears theirs;
         // vanishing drops beat misattributed ones.

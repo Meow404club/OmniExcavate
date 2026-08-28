@@ -40,6 +40,7 @@ public final class Config {
     private static String[] blockBlacklist = new String[0];
     private static String[] toolBlacklist = new String[0];
     private static boolean collectDrops = true;
+    private static boolean emptyHandCanChain = false;
 
     private static Set<String> blockBlacklistSet = new HashSet<>();
     private static Set<String> toolBlacklistSet = new HashSet<>();
@@ -127,6 +128,11 @@ public final class Config {
             "general",
             true,
             "Aggregate dug-up item/XP drops and spawn them at the mining player's feet (one block up) when the operation finishes");
+        emptyHandCanChain = config.getBoolean(
+            "emptyHandCanChain",
+            "general",
+            false,
+            "If true, chain mining works with an empty hand (skips the harvest check for the bare hand)");
 
         blockBlacklistSet = new HashSet<>(Arrays.asList(blockBlacklist));
         toolBlacklistSet = new HashSet<>(Arrays.asList(toolBlacklist));
@@ -184,6 +190,10 @@ public final class Config {
 
     public static boolean collectDropsToPlayer() {
         return collectDrops;
+    }
+
+    public static boolean emptyHandCanChain() {
+        return emptyHandCanChain;
     }
 
     public static int tunnelDepth() {
