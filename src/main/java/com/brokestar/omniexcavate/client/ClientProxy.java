@@ -17,7 +17,9 @@ import net.minecraft.client.settings.KeyBinding;
 import net.minecraftforge.common.MinecraftForge;
 
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 
+import com.brokestar.omniexcavate.Config;
 import com.brokestar.omniexcavate.OmniExcavate;
 import com.brokestar.omniexcavate.network.KeyStatePacket;
 
@@ -36,6 +38,8 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
     /** Modifier held while scrolling to cycle modes (FTB style); default Left Shift. */
     public static KeyBinding cycleModifier;
     private static boolean lastPressed = false;
+    /** Guards against the event and polling wheel channels both cycling one notch. */
+    private static long lastCycleMs = 0L;
 
     @Override
     public void init(FMLInitializationEvent event) {
@@ -76,6 +80,28 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
             lastPressed = pressed;
             OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(pressed, false));
         }
+        pollWheelForMode();
+    }
+
+    /**
+     * Polling wheel channel: LWJGL's accumulated wheel delta (fed by
+     * Display.update -> Mouse.poll each frame, read-and-clear semantics). In
+     * some GTNH environments wheel deltas never surface as Forge MouseEvents,
+     * while button events still do - so this channel is the reliable fallback.
+     * Reading every tick (even with no modifier) keeps the accumulator from
+     * triggering a spurious cycle when the modifier is first pressed.
+     */
+    private static void pollWheelForMode() {
+        int wheel = Mouse.getDWheel();
+        if (wheel == 0 || !isModifierKeyDown()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastCycleMs < 150L) {
+            return; // the MouseEvent channel already cycled for this notch
+        }
+        lastCycleMs = now;
+        cycleMode(wheel > 0, "poll");
     }
 
     /**
@@ -85,6 +111,12 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
      */
     @SubscribeEvent
     public void onMouseScroll(net.minecraftforge.client.event.MouseEvent event) {
+        // DIAG (temporary): log every non-movement event (clicks + wheel) to
+        // verify which events actually reach this handler in the wild.
+        if (event.button != -1 || event.dwheel != 0) {
+            OmniExcavate.LOG
+                .info("DIAG mouse event: button={} state={} dwheel={}", event.button, event.buttonstate, event.dwheel);
+        }
         // Wheel events report button=-1 with buttonstate=false (no button press).
         if (event.button != -1 || event.dwheel == 0) {
             return;
@@ -92,13 +124,24 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
         if (cycleModifier == null || !cycleModifier.getIsKeyPressed()) {
             return;
         }
-        boolean next = event.dwheel > 0;
+        long now = System.currentTimeMillis();
+        if (now - lastCycleMs < 150L) {
+            event.setCanceled(true);
+            return; // the polling channel already cycled for this notch
+        }
+        lastCycleMs = now;
+        cycleMode(event.dwheel > 0, "event");
+        event.setCanceled(true);
+    }
+
+    /** One mode cycle shared by both wheel channels: notify server + bump HUD. */
+    private static void cycleMode(boolean next, String channel) {
         OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(lastPressed, true));
-        InfoPanel.displayMode = (InfoPanel.displayMode + (next ? 1 : -1) + 2) % 2;
+        int modeCount = Config.modeCount();
+        InfoPanel.setDisplayMode((InfoPanel.displayMode + (next ? 1 : -1) + modeCount) % modeCount);
         // Pop the HUD up briefly so the change is visible even without R held.
         InfoPanel.flashMode();
-        // DIAG (temporary): proves the wheel event path executed end to end.
-        OmniExcavate.LOG.info("DIAG wheel cycle: dwheel={} -> mode {}", event.dwheel, InfoPanel.displayMode);
-        event.setCanceled(true);
+        // DIAG (temporary): proves the wheel cycle executed end to end.
+        OmniExcavate.LOG.info("DIAG wheel cycle ({}): dwheel>0={} -> mode {}", channel, next, InfoPanel.displayMode);
     }
 }
