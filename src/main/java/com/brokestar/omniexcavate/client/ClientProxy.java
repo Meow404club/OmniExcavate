@@ -49,13 +49,13 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
         ClientRegistry.registerKeyBinding(excavateKey);
         ClientRegistry.registerKeyBinding(cycleModifier);
 
-        // TickEvent.* fires on the FML bus, not the Forge bus; RenderWorldLast and
-        // RenderGameOverlay fire on the Forge bus. Register each where its events live.
+        // ALL TickEvent subclasses (ClientTick, RenderTick) fire on the FML bus;
+        // RenderWorldLast fires on the Forge bus. Register each where its events live.
         EventBus fmlBus = FMLCommonHandler.instance()
             .bus();
         fmlBus.register(new ClientEvents());
+        fmlBus.register(new InfoPanel());
         MinecraftForge.EVENT_BUS.register(new SelectionRenderer());
-        MinecraftForge.EVENT_BUS.register(new InfoPanel());
         OmniExcavate.LOG.info("OmniExcavate client hooks registered (R = excavate, Shift+Wheel = mode)");
     }
 
