@@ -71,8 +71,6 @@ public final class ExcavationTracker {
     }
 
     public static void setKeyState(EntityPlayerMP player, boolean pressed) {
-        OmniExcavate.LOG.info(
-            "OmniExcavate DIAG-S: server received key state " + pressed + " from " + player.getCommandSenderName());
         if (pressed == KEY_STATES.getOrDefault(player.getUniqueID(), false)) {
             return;
         }
@@ -83,11 +81,12 @@ public final class ExcavationTracker {
         }
     }
 
-    public static void cycleMode(EntityPlayerMP player) {
+    public static int cycleMode(EntityPlayerMP player) {
         int next = (MODES.getOrDefault(player.getUniqueID(), 0) + 1) % Config.modeCount();
         MODES.put(player.getUniqueID(), next);
         // Mode change invalidates current preview; it refreshes on next tick.
         OmniExcavate.NETWORK.sendTo(new SelectionSyncPacket(new ArrayList<>(), true), player);
+        return next;
     }
 
     /** Called once per server tick (from ServerTickHandler) for every player. */
@@ -113,17 +112,8 @@ public final class ExcavationTracker {
 
         // Live preview: recompute the selection under the crosshair every tick.
         List<int[]> selection = computeFromRaytrace(player);
-        if ((previewLogCounter++ % 100) == 0) {
-            OmniExcavate.LOG.info(
-                "OmniExcavate DIAG-S: server tick preview, key=" + KEY_STATES.getOrDefault(id, false)
-                    + ", aimedSelection="
-                    + selection.size()
-                    + " blocks");
-        }
         pushPreview(player, selection);
     }
-
-    private static int previewLogCounter;
 
     /**
      * Called from our event handler when the server confirmed a real player break.
@@ -132,14 +122,6 @@ public final class ExcavationTracker {
     public static void onOriginBreak(EntityPlayerMP player, int originX, int originY, int originZ, Block originBlock,
         int originMeta) {
         UUID id = player.getUniqueID();
-        OmniExcavate.LOG.info(
-            "OmniExcavate DIAG-S: origin break at " + originX
-                + ","
-                + originY
-                + ","
-                + originZ
-                + " keyHeld="
-                + KEY_STATES.getOrDefault(id, false));
         if (!KEY_STATES.getOrDefault(id, false) || breaking) {
             return;
         }
@@ -161,8 +143,6 @@ public final class ExcavationTracker {
             originMeta,
             MODES.getOrDefault(id, 0),
             Config.maxBlocks(player));
-        OmniExcavate.LOG
-            .info("OmniExcavate DIAG-S: origin selection computed = " + selection.size() + " blocks around origin");
         if (selection.isEmpty()) {
             return;
         }
@@ -192,20 +172,10 @@ public final class ExcavationTracker {
                 }
                 float hardness = b.getBlockHardness(world, pos[0], pos[1], pos[2]);
                 if (!player.capabilities.isCreativeMode && (hardness < 0 || hardness > Config.maxHardness())) {
-                    OmniExcavate.LOG.info(
-                        "OmniExcavate DIAG-S: skip(hardness " + hardness + ") " + pos[0] + "," + pos[1] + "," + pos[2]);
                     job.poll();
                     continue;
                 }
                 if (!Config.ignoreTool() && !canPlayerHarvest(player, b)) {
-                    OmniExcavate.LOG.info(
-                        "OmniExcavate DIAG-S: skip(no harvest) " + pos[0]
-                            + ","
-                            + pos[1]
-                            + ","
-                            + pos[2]
-                            + " "
-                            + b.getUnlocalizedName());
                     job.poll();
                     continue;
                 }
@@ -231,8 +201,6 @@ public final class ExcavationTracker {
         if (!done.isEmpty()) {
             // Authoritative self-heal: tell the client every position we changed. Even
             // if an individual S23 update was dropped or reordered, this fixes ghosts.
-            OmniExcavate.LOG.info(
-                "OmniExcavate DIAG-S: staged break batch done, blocks=" + done.size() + ", remaining=" + job.size());
             sendConfirm(player, done);
             LAST_BREAK_MS.put(player.getUniqueID(), System.currentTimeMillis());
         }
@@ -251,9 +219,6 @@ public final class ExcavationTracker {
     private static List<int[]> computeFromRaytrace(EntityPlayerMP player) {
         MovingObjectPosition hit = raytrace(player);
         if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) {
-            if ((rayMissCounter++ % 100) == 0) {
-                OmniExcavate.LOG.info("OmniExcavate DIAG-S: preview raytrace MISS (hit=" + hit + ")");
-            }
             return new ArrayList<>();
         }
         WorldServer world = (WorldServer) player.worldObj;
@@ -271,42 +236,8 @@ public final class ExcavationTracker {
             meta,
             MODES.getOrDefault(player.getUniqueID(), 0),
             Config.maxBlocks(player));
-        if ((rayLogCounter++ % 100) == 0) {
-            StringBuilder neighbors = new StringBuilder();
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dy = -1; dy <= 1; dy++) {
-                    for (int dz = -1; dz <= 1; dz++) {
-                        if (dx == 0 && dy == 0 && dz == 0) continue;
-                        Block nb = world.getBlock(hit.blockX + dx, hit.blockY + dy, hit.blockZ + dz);
-                        if (nb == block) {
-                            neighbors.append(' ')
-                                .append(hit.blockX + dx)
-                                .append(',')
-                                .append(hit.blockY + dy)
-                                .append(',')
-                                .append(hit.blockZ + dz);
-                        }
-                    }
-                }
-            }
-            OmniExcavate.LOG.info(
-                "OmniExcavate DIAG-S: preview ray hit " + block.getUnlocalizedName()
-                    + " at "
-                    + hit.blockX
-                    + ","
-                    + hit.blockY
-                    + ","
-                    + hit.blockZ
-                    + " -> "
-                    + sel.size()
-                    + " matching; same-type neighbors:"
-                    + neighbors);
-        }
         return sel;
     }
-
-    private static int rayMissCounter;
-    private static int rayLogCounter;
 
     private static MovingObjectPosition raytrace(EntityPlayerMP player) {
         double reach = player.capabilities.isCreativeMode ? 5.0D : 4.5D;
@@ -382,15 +313,12 @@ public final class ExcavationTracker {
         Set<Long> seen = new HashSet<>();
         Deque<int[]> queue = new ArrayDeque<>();
         enqueue(queue, seen, ox, oy, oz, world, origin, originMeta, ox, oy, oz);
-        // Origin itself is already broken/aimed; the queue holds it, and we keep it
-        // out of the result: the caller either already broke it (origin break) or
-        // only previews (breaking it is vanilla's job).
+        // Origin itself is already broken/aimed and must not appear in the result,
+        // but it still seeds the BFS expansion - skipping it before expanding the
+        // neighbors would end the flood fill immediately with an empty selection.
         while (!queue.isEmpty() && result.size() < limit) {
             int[] cur = queue.poll();
-            if (cur[0] == ox && cur[1] == oy && cur[2] == oz) {
-                continue;
-            }
-            result.add(cur);
+            boolean isOrigin = cur[0] == ox && cur[1] == oy && cur[2] == oz;
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dy = -1; dy <= 1; dy++) {
                     for (int dz = -1; dz <= 1; dz++) {
@@ -409,6 +337,9 @@ public final class ExcavationTracker {
                             oz);
                     }
                 }
+            }
+            if (!isOrigin) {
+                result.add(cur);
             }
         }
         return result;
