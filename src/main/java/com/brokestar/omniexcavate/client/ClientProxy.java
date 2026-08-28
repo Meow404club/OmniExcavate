@@ -46,8 +46,8 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
      * only a tap right after scrolling registers), so the modifier stays
      * active for a short sticky window after any sighting.
      */
-    private static long modifierLastSeenMs = Long.MIN_VALUE;
-    private static final long MODIFIER_STICKY_MS = 500L;
+    private static long modifierLastSeenMs = -(MODIFIER_STICKY_MS + 1L);
+    private static final long MODIFIER_STICKY_MS = 2000L;
 
     @Override
     public void init(FMLInitializationEvent event) {
@@ -81,8 +81,10 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
      * truth, refreshed every tick: the raw keyboard state for either physical
      * shift (left/right are distinct keycodes), and the KeyBinding pressed
      * field (hodgepodge remaps conflicting-key handling in GTNH packs). A
-     * sighting keeps the modifier active for MODIFIER_STICKY_MS so a hold
-     * whose state is subsequently swallowed still counts.
+     * sighting keeps the modifier active for MODIFIER_STICKY_MS: tap-to-scroll
+     * latency in the wild measures 0.5-0.8s and the raw shift state flaps in
+     * ~1s bursts while held (likely input-method interference), so the window
+     * must comfortably exceed both.
      */
     public static void refreshModifierSighting() {
         if (Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)
