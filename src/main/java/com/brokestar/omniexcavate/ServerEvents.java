@@ -13,11 +13,14 @@
  */
 package com.brokestar.omniexcavate;
 
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.item.EntityXPOrb;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.world.BlockEvent;
 
 import com.brokestar.omniexcavate.server.ExcavationTracker;
@@ -60,6 +63,25 @@ public class ServerEvents {
     public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.player instanceof EntityPlayerMP) {
             ExcavationTracker.clearPlayer(((EntityPlayerMP) event.player).getUniqueID());
+        }
+    }
+
+    /**
+     * Drop aggregation: while our break loop is running, capture every item
+     * drop (and XP orb) before it enters the world; the tracker respawns them
+     * at the operator's feet when the operation finishes.
+     */
+    @SubscribeEvent
+    public void onEntityJoinWorld(EntityJoinWorldEvent event) {
+        if (event.world.isRemote || !Config.collectDropsToPlayer()) {
+            return;
+        }
+        if (!ExcavationTracker.isBreaking()) {
+            return;
+        }
+        if (event.entity instanceof EntityItem || event.entity instanceof EntityXPOrb) {
+            event.setCanceled(true);
+            ExcavationTracker.collectDrop(event.entity);
         }
     }
 

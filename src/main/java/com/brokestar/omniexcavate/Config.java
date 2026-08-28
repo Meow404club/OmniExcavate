@@ -39,6 +39,7 @@ public final class Config {
     private static double xpPerBlock = 0.0D;
     private static String[] blockBlacklist = new String[0];
     private static String[] toolBlacklist = new String[0];
+    private static boolean collectDrops = true;
 
     private static Set<String> blockBlacklistSet = new HashSet<>();
     private static Set<String> toolBlacklistSet = new HashSet<>();
@@ -121,6 +122,11 @@ public final class Config {
             "general",
             new String[0],
             "Held item registry names (modid:item) that never trigger excavation");
+        collectDrops = config.getBoolean(
+            "collectDropsToPlayer",
+            "general",
+            true,
+            "Aggregate dug-up item/XP drops and spawn them at the mining player's feet (one block up) when the operation finishes");
 
         blockBlacklistSet = new HashSet<>(Arrays.asList(blockBlacklist));
         toolBlacklistSet = new HashSet<>(Arrays.asList(toolBlacklist));
@@ -174,6 +180,10 @@ public final class Config {
 
     public static boolean matchSubtypes() {
         return matchSubtypes;
+    }
+
+    public static boolean collectDropsToPlayer() {
+        return collectDrops;
     }
 
     public static int tunnelDepth() {

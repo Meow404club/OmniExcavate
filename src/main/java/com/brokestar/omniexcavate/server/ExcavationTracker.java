@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.block.Block;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
@@ -60,6 +61,12 @@ public final class ExcavationTracker {
 
     /** Active staged excavation: the blocks still to break, spread over ticks. */
     private static final Map<UUID, Deque<int[]>> ACTIVE_JOBS = new HashMap<>();
+
+    /**
+     * Item/XP entities captured while the break loop runs (drop aggregation).
+     * They are respawned at the operator's feet once the operation finishes.
+     */
+    private static final List<Entity> COLLECTED_DROPS = new ArrayList<>();
 
     /** Set while our own break path is running; guards against BreakEvent re-entry. */
     private static boolean breaking = false;
@@ -209,6 +216,36 @@ public final class ExcavationTracker {
             sendConfirm(player, done);
             LAST_BREAK_MS.put(player.getUniqueID(), System.currentTimeMillis());
         }
+
+        if (job.isEmpty()) {
+            spawnCollectedDrops(player);
+        }
+    }
+
+    /**
+     * Drop aggregation: entities captured while our break loop ran are
+     * respawned at the operator's feet, one block up (above-floor spawn
+     * avoids 1.7.10 items clipping into blocks), with zero motion so the
+     * pickup is instant.
+     */
+    private static void spawnCollectedDrops(EntityPlayerMP player) {
+        if (COLLECTED_DROPS.isEmpty()) {
+            return;
+        }
+        WorldServer world = (WorldServer) player.worldObj;
+        for (Entity e : COLLECTED_DROPS) {
+            e.setPosition(player.posX, player.posY + 1.0D, player.posZ);
+            e.motionX = 0.0D;
+            e.motionY = 0.0D;
+            e.motionZ = 0.0D;
+            world.spawnEntityInWorld(e);
+        }
+        COLLECTED_DROPS.clear();
+    }
+
+    /** Called from the EntityJoinWorldEvent hook for canceled drop entities. */
+    public static void collectDrop(Entity entity) {
+        COLLECTED_DROPS.add(entity);
     }
 
     private static boolean checkCooldown(EntityPlayerMP player) {
@@ -309,9 +346,10 @@ public final class ExcavationTracker {
      * index dispatches into Config.MODE_NAMES: 0 = Vein (BFS flood), 1 = Tunnel
      * (1x1 along the facing), 2 = Wide Tunnel (3x3 cross-section along the
      * facing), 3 = Cube 3x3, 4 = Stairs Down, 5 = Stairs Up. Every candidate
-     * goes through the same seen/range/matches guards; the origin participates
-     * in every shape (outline + count include it; during a real break it is
-     * already air and skipped).
+     * goes through the same seen/range/blacklist guards; block-type matching
+     * applies only to Vein and Cube 3x3 (FTBU-style: tunnels and stairs dig
+     * through whatever is in the way). The origin participates in every shape
+     * (outline + count include it; during a real break it is already air).
      */
     private static List<int[]> computeSelection(WorldServer world, int ox, int oy, int oz, Block origin, int originMeta,
         int mode, int limit, EnumFacing facing) {
@@ -383,11 +421,7 @@ public final class ExcavationTracker {
             int cy = oy;
             int cz = oz + facing.getFrontOffsetZ() * step;
             if (!wide) {
-                // 1x1 tunnel stops at the first non-matching block ahead.
-                if (step > 0 && !matches(world, cx, cy, cz, origin, originMeta)) {
-                    break;
-                }
-                addShapeCell(world, result, seen, cx, cy, cz, origin, originMeta, ox, oy, oz, limit);
+                addShapeCell(world, result, seen, cx, cy, cz, origin, originMeta, ox, oy, oz, limit, false);
                 continue;
             }
             for (int dy = -1; dy <= 1; dy++) {
@@ -395,7 +429,7 @@ public final class ExcavationTracker {
                     int x = alongX ? cx : cx + dp;
                     int y = cy + dy;
                     int z = alongX ? cz + dp : cz;
-                    addShapeCell(world, result, seen, x, y, z, origin, originMeta, ox, oy, oz, limit);
+                    addShapeCell(world, result, seen, x, y, z, origin, originMeta, ox, oy, oz, limit, false);
                 }
             }
         }
@@ -410,7 +444,20 @@ public final class ExcavationTracker {
         for (int dx = -1; dx <= 1 && result.size() < limit; dx++) {
             for (int dy = -1; dy <= 1 && result.size() < limit; dy++) {
                 for (int dz = -1; dz <= 1 && result.size() < limit; dz++) {
-                    addShapeCell(world, result, seen, ox + dx, oy + dy, oz + dz, origin, originMeta, ox, oy, oz, limit);
+                    addShapeCell(
+                        world,
+                        result,
+                        seen,
+                        ox + dx,
+                        oy + dy,
+                        oz + dz,
+                        origin,
+                        originMeta,
+                        ox,
+                        oy,
+                        oz,
+                        limit,
+                        true);
                 }
             }
         }
@@ -428,23 +475,40 @@ public final class ExcavationTracker {
             int z = oz + facing.getFrontOffsetZ() * step;
             int y = oy + (down ? -step : step);
             // The stair cell plus the one above it keep a walkable 2-high passage.
-            addShapeCell(world, result, seen, x, y, z, origin, originMeta, ox, oy, oz, limit);
-            addShapeCell(world, result, seen, x, y + 1, z, origin, originMeta, ox, oy, oz, limit);
+            addShapeCell(world, result, seen, x, y, z, origin, originMeta, ox, oy, oz, limit, false);
+            addShapeCell(world, result, seen, x, y + 1, z, origin, originMeta, ox, oy, oz, limit, false);
         }
         return result;
     }
 
-    /** Shared guard + add for all shape-based modes (vein uses enqueue instead). */
+    /**
+     * Shared guard + add for all shape-based modes (vein uses enqueue instead).
+     * Air and blacklisted blocks never qualify; origin block-type matching
+     * applies only where the mode calls for it (Cube 3x3), tunnels and stairs
+     * dig through whatever is in the way, FTBU-style.
+     */
     private static void addShapeCell(WorldServer world, List<int[]> result, Set<Long> seen, int x, int y, int z,
-        Block origin, int originMeta, int ox, int oy, int oz, int limit) {
+        Block origin, int originMeta, int ox, int oy, int oz, int limit, boolean typeMatched) {
         if (result.size() >= limit || !seen.add(pack(x, y, z))) {
             return;
         }
-        double distSq = square(x - ox) + square(y - oy) + square(z - oz);
-        if (distSq > Config.maxRangeSq()) {
+        Block b = world.getBlock(x, y, z);
+        if (b.isAir(world, x, y, z) || isBlacklisted(b)) {
             return;
         }
-        if (!matches(world, x, y, z, origin, originMeta)) {
+        if (typeMatched) {
+            if (b != origin) {
+                return;
+            }
+            if (!Config.matchSubtypes()) {
+                int m = world.getBlockMetadata(x, y, z);
+                if (originMeta >= 0 && m != originMeta) {
+                    return;
+                }
+            }
+        }
+        double distSq = square(x - ox) + square(y - oy) + square(z - oz);
+        if (distSq > Config.maxRangeSq()) {
             return;
         }
         result.add(new int[] { x, y, z });
@@ -510,5 +574,9 @@ public final class ExcavationTracker {
         MODES.remove(id);
         ACTIVE_JOBS.remove(id);
         LAST_BREAK_MS.remove(id);
+        // A mid-operation logout abandons any buffered drops - if another
+        // player is excavating at the same instant this also clears theirs;
+        // vanishing drops beat misattributed ones.
+        COLLECTED_DROPS.clear();
     }
 }
