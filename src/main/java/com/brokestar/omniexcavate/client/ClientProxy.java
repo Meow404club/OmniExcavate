@@ -40,6 +40,14 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
     private static boolean lastPressed = false;
     /** Guards against the event and polling wheel channels both cycling one notch. */
     private static long lastCycleMs = 0L;
+    /**
+     * Last tick any shift state was observed down. The GTNH environment here
+     * loses the KeyBinding/hardware shift state during long holds (user report:
+     * only a tap right after scrolling registers), so the modifier stays
+     * active for a short sticky window after any sighting.
+     */
+    private static long modifierLastSeenMs = Long.MIN_VALUE;
+    private static final long MODIFIER_STICKY_MS = 500L;
 
     @Override
     public void init(FMLInitializationEvent event) {
@@ -69,35 +77,31 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
     }
 
     /**
-     * True while the mode-cycle modifier is held. Falls back to the raw
-     * keyboard state: the KeyBinding pressed field is only refreshed by
-     * keyboard events (and remapped by hodgepodge in GTNH packs), while the
-     * hardware state is context-independent. If the binding is a shift key,
-     * either physical shift counts (left/right are distinct keycodes).
+     * True while the mode-cycle modifier should be treated as held. Sources of
+     * truth, refreshed every tick: the raw keyboard state for either physical
+     * shift (left/right are distinct keycodes), and the KeyBinding pressed
+     * field (hodgepodge remaps conflicting-key handling in GTNH packs). A
+     * sighting keeps the modifier active for MODIFIER_STICKY_MS so a hold
+     * whose state is subsequently swallowed still counts.
      */
-    public static boolean isModifierKeyDown() {
-        if (cycleModifier == null) {
-            return false;
+    public static void refreshModifierSighting() {
+        if (Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)
+            || (cycleModifier != null && cycleModifier.getIsKeyPressed())) {
+            modifierLastSeenMs = System.currentTimeMillis();
         }
-        if (cycleModifier.getIsKeyPressed()) {
-            return true;
-        }
-        int code = cycleModifier.getKeyCode();
-        if (code == Keyboard.KEY_LSHIFT || code == Keyboard.KEY_RSHIFT) {
-            return Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
-        }
-        return code != Keyboard.KEY_NONE && Keyboard.isKeyDown(code);
     }
 
-    /** DIAG (temporary): hardware state of every plausible modifier key. */
+    public static boolean isModifierKeyDown() {
+        return System.currentTimeMillis() - modifierLastSeenMs <= MODIFIER_STICKY_MS;
+    }
+
+    /** DIAG (temporary): shift sighting state + hardware state of every modifier key. */
     private static String modifierDiag() {
-        if (cycleModifier == null) {
-            return "null";
-        }
-        return "bind=" + cycleModifier.getKeyCode()
-            + " keybind="
-            + cycleModifier.getIsKeyPressed()
-            + " | LSHIFT="
+        long stickyAgeMs = System.currentTimeMillis() - modifierLastSeenMs;
+        return "stickyAge=" + stickyAgeMs
+            + "ms | keybind="
+            + (cycleModifier == null ? "null" : cycleModifier.getIsKeyPressed())
+            + " LSHIFT="
             + Keyboard.isKeyDown(Keyboard.KEY_LSHIFT)
             + " RSHIFT="
             + Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)
@@ -114,6 +118,7 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
             lastPressed = pressed;
             OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(pressed, false));
         }
+        refreshModifierSighting();
         pollWheelForMode();
         diagLShiftTransitions();
     }
