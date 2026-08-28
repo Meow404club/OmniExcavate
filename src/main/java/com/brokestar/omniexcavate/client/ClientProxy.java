@@ -18,10 +18,16 @@ import net.minecraftforge.common.MinecraftForge;
 
 import org.lwjgl.input.Keyboard;
 
+import com.brokestar.omniexcavate.OmniExcavate;
 import com.brokestar.omniexcavate.network.KeyStatePacket;
 
 import cpw.mods.fml.client.registry.ClientRegistry;
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 
+@SideOnly(Side.CLIENT)
 public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
 
     public static KeyBinding excavateKey;
@@ -29,15 +35,20 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
     private static boolean lastPressed = false;
 
     @Override
-    public void init(cpw.mods.fml.common.event.FMLInitializationEvent event) {
+    public void init(FMLInitializationEvent event) {
         super.init(event);
         excavateKey = new KeyBinding("key.omniexcavate.excavate", Keyboard.KEY_R, "key.categories.omniexcavate");
         cycleModeKey = new KeyBinding("key.omniexcavate.cycleMode", Keyboard.KEY_Y, "key.categories.omniexcavate");
         ClientRegistry.registerKeyBinding(excavateKey);
         ClientRegistry.registerKeyBinding(cycleModeKey);
 
-        MinecraftForge.EVENT_BUS.register(new ClientEvents());
-        SelectionRenderer.register();
+        // TickEvent.* fires on the FML bus, not the Forge bus; RenderWorldLast
+        // fires on the Forge bus. Register each handler where its events live.
+        FMLCommonHandler.instance()
+            .bus()
+            .register(new ClientEvents());
+        MinecraftForge.EVENT_BUS.register(new SelectionRenderer());
+        OmniExcavate.LOG.info("OmniExcavate client hooks registered (keys R/Y)");
     }
 
     /** Sends current key state if it changed; called each client tick. */
@@ -45,10 +56,10 @@ public class ClientProxy extends com.brokestar.omniexcavate.CommonProxy {
         boolean pressed = excavateKey.getIsKeyPressed();
         if (pressed != lastPressed) {
             lastPressed = pressed;
-            com.brokestar.omniexcavate.OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(pressed, false));
+            OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(pressed, false));
         }
         if (cycleModeKey.isPressed()) {
-            com.brokestar.omniexcavate.OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(lastPressed, true));
+            OmniExcavate.NETWORK.sendToServer(new KeyStatePacket(lastPressed, true));
         }
     }
 }
