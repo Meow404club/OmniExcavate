@@ -20,6 +20,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.util.StatCollector;
 
 import com.brokestar.omniexcavate.Config;
 
@@ -85,15 +86,15 @@ public class InfoPanel extends Gui {
         int blocks = ClientSelectionCache.getPreview()
             .size();
         if (cooldownActive) {
-            lines.add(new Line("Excavate: cooling down", COL_COOLDOWN));
+            lines.add(new Line(tr("omniexcavate.hud.cooldown"), COL_COOLDOWN));
         } else if (blocks > 0) {
-            lines.add(new Line("Excavate: active", COL_ACTIVE));
+            lines.add(new Line(tr("omniexcavate.hud.active"), COL_ACTIVE));
         } else {
-            lines.add(new Line("Excavate: no target", COL_INACTIVE));
+            lines.add(new Line(tr("omniexcavate.hud.noTarget"), COL_INACTIVE));
         }
-        lines.add(new Line("Mode: " + modeName(), COL_MODE));
+        lines.add(new Line(String.format(tr("omniexcavate.hud.mode"), modeName()), COL_MODE));
         if (blocks > 0) {
-            lines.add(new Line(blocks + " block" + (blocks == 1 ? "" : "s"), COL_BODY));
+            lines.add(new Line(String.format(tr("omniexcavate.hud.blocks"), blocks), COL_BODY));
         }
 
         int lineHeight = font.FONT_HEIGHT + 1;
@@ -115,7 +116,17 @@ public class InfoPanel extends Gui {
         }
     }
 
+    /** Localized HUD string; falls back to the key itself if untranslated. */
+    private static String tr(String key) {
+        return StatCollector.translateToLocal(key);
+    }
+
+    /** Localized mode name; falls back to the config's English name. */
     private static String modeName() {
+        String key = "omniexcavate.mode." + displayMode;
+        if (StatCollector.canTranslate(key)) {
+            return StatCollector.translateToLocal(key);
+        }
         return Config.modeName(displayMode);
     }
 

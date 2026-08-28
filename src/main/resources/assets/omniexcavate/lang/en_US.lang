@@ -1,3 +1,14 @@
 key.categories.omniexcavate=OmniExcavate
 key.omniexcavate.excavate=Excavate
 key.omniexcavate.cycleMode=Cycle Mode
+omniexcavate.hud.active=Excavate: active
+omniexcavate.hud.cooldown=Excavate: cooling down
+omniexcavate.hud.noTarget=Excavate: no target
+omniexcavate.hud.mode=Mode: %s
+omniexcavate.hud.blocks=%d block(s)
+omniexcavate.mode.0=Vein
+omniexcavate.mode.1=Tunnel
+omniexcavate.mode.2=Wide Tunnel
+omniexcavate.mode.3=Cube 3x3
+omniexcavate.mode.4=Stairs Down
+omniexcavate.mode.5=Stairs Up

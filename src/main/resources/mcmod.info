@@ -3,7 +3,7 @@
 	"modList": [{
 		"modid": "${modId}",
 		"name": "${modName}",
-		"description": "Server-authoritative vein mining for Minecraft 1.7.10. Hold a key to excavate whole ore veins without ghost blocks.",
+		"description": "Server-authoritative vein mining for Minecraft 1.7.10. Hold R to excavate veins, tunnels, cubes and staircases with live preview, six modes (V to cycle), drop aggregation at your feet - designed from the ground up to prevent ghost blocks.",
 		"version": "${modVersion}",
 		"mcversion": "${minecraftVersion}",
 		"url": "",

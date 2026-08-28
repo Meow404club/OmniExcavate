@@ -1,3 +1,14 @@
 key.categories.omniexcavate=OmniExcavate 连锁挖矿
 key.omniexcavate.excavate=连锁挖掘
 key.omniexcavate.cycleMode=切换模式
+omniexcavate.hud.active=连锁挖掘: 进行中
+omniexcavate.hud.cooldown=连锁挖掘: 冷却中
+omniexcavate.hud.noTarget=连锁挖掘: 无目标
+omniexcavate.hud.mode=模式: %s
+omniexcavate.hud.blocks=已选 %d 个方块
+omniexcavate.mode.0=矿脉
+omniexcavate.mode.1=隧道
+omniexcavate.mode.2=宽隧道
+omniexcavate.mode.3=3x3 立方
+omniexcavate.mode.4=下行楼梯
+omniexcavate.mode.5=上行楼梯
