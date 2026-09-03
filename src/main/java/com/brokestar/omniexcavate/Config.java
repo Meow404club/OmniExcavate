@@ -34,6 +34,7 @@ public final class Config {
     /** Blocks harder than this hardness will not be excavated alongside softer origins. */
     private static float maxHardness = 50.0F;
     private static boolean matchSubtypes = true;
+    private static boolean chainAcrossOreTypes = true;
     private static int tunnelDepth = 16;
     private static long cooldownMs = 0L;
     private static double xpPerBlock = 0.0D;
@@ -100,6 +101,11 @@ public final class Config {
             "general",
             true,
             "If true, all metadata variants of the origin block are matched (recommended for ores with states)");
+        chainAcrossOreTypes = config.getBoolean(
+            "chainAcrossOreTypes",
+            "general",
+            true,
+            "Ore-dictionary-registered ores chain through ANY other registered ore regardless of type - GT-style veins deliberately mix materials, so a whole multi-material vein excavates as one unit (bounded by non-ore blocks). Set false to group strictly by block");
         tunnelDepth = config.getInt(
             "tunnelDepth",
             "general",
@@ -186,6 +192,10 @@ public final class Config {
 
     public static boolean matchSubtypes() {
         return matchSubtypes;
+    }
+
+    public static boolean chainAcrossOreTypes() {
+        return chainAcrossOreTypes;
     }
 
     public static boolean collectDropsToPlayer() {

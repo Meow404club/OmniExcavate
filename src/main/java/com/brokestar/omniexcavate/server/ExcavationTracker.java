@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.block.Block;
+import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -191,13 +192,17 @@ public final class ExcavationTracker {
                     continue;
                 }
                 boolean bareHand = player.getHeldItem() == null;
-                if (!Config.ignoreTool() && !(bareHand && Config.emptyHandCanChain()) && !canPlayerHarvest(player, b)) {
+                if (!Config.ignoreTool() && !(bareHand && Config.emptyHandCanChain())
+                    && !canPlayerHarvest(player, b, meta)) {
                     job.poll();
                     continue;
                 }
 
-                breakOne(world, player, pos[0], pos[1], pos[2], b, meta);
-                done.add(job.poll());
+                if (breakOne(world, player, pos[0], pos[1], pos[2], b, meta)) {
+                    done.add(job.poll());
+                } else {
+                    job.poll();
+                }
 
                 ItemStack tool = player.getHeldItem();
                 // Only a job that started WITH a tool can have it break mid-way;
@@ -308,32 +313,46 @@ public final class ExcavationTracker {
         OmniExcavate.NETWORK.sendTo(new SelectionSyncPacket(data, false, currentMode(player.getUniqueID())), player);
     }
 
-    private static void breakOne(WorldServer world, EntityPlayerMP player, int x, int y, int z, Block b, int meta) {
+    /**
+     * Breaks one block through the vanilla-parity harvest flow (mirrors
+     * ItemInWorldManager.tryHarvestBlock's harvest branch). Modded blocks hook
+     * these exact methods for their own behavior: TFC ores drop from their
+     * tile entity inside removedByPlayer, GT6 ores drop via their
+     * IMTE_GetDrops hook inside harvestBlock, and Forge sets the harvesters
+     * ThreadLocal inside harvestBlock so GT5U/GT6 silk touch and fortune
+     * apply. The previous dropBlockAsItemWithChance shortcut bypassed all of
+     * that (wrong drops on GT6). Returns false when the block refused to be
+     * removed; the caller must not count it as done.
+     */
+    private static boolean breakOne(WorldServer world, EntityPlayerMP player, int x, int y, int z, Block b, int meta) {
         boolean creative = player.capabilities.isCreativeMode;
 
-        // Drops first (block still present so dropBlockAsItem sees correct state),
-        // then remove + neighbor notifications.
-        if (!creative) {
-            b.dropBlockAsItemWithChance(world, x, y, z, meta, 1.0F, 0);
-            player.addExhaustion(Config.exhaustionPerBlock());
-            Config.takeXpCost(player, 1);
-        }
-        world.setBlockToAir(x, y, z);
-        world.func_147453_f(x, y, z, b);
-
-        if (!creative) {
-            ItemStack tool = player.getHeldItem();
-            if (tool != null) {
-                tool.damageItem(1, player);
-                if (tool.stackSize <= 0) {
-                    player.destroyCurrentEquippedItem();
+        b.onBlockHarvested(world, x, y, z, meta, player);
+        boolean removed = b.removedByPlayer(world, player, x, y, z, true);
+        if (removed) {
+            b.onBlockDestroyedByPlayer(world, x, y, z, meta);
+            if (!creative) {
+                b.harvestBlock(world, player, x, y, z, meta);
+                int fortune = EnchantmentHelper.getFortuneModifier(player);
+                b.dropXpOnBlockBreak(world, x, y, z, b.getExpDrop(world, meta, fortune));
+                player.addExhaustion(Config.exhaustionPerBlock());
+                Config.takeXpCost(player, 1);
+                ItemStack tool = player.getHeldItem();
+                if (tool != null) {
+                    tool.damageItem(1, player);
+                    if (tool.stackSize <= 0) {
+                        player.destroyCurrentEquippedItem();
+                    }
                 }
             }
         }
+        return removed;
     }
 
-    private static boolean canPlayerHarvest(EntityPlayerMP player, Block b) {
-        return player.canHarvestBlock(b);
+    private static boolean canPlayerHarvest(EntityPlayerMP player, Block b, int meta) {
+        // Meta-aware variant: modded ores set per-meta harvest levels
+        // (GT5U material dependent levels).
+        return b.canHarvestBlock(player, meta);
     }
 
     private static void sendConfirm(EntityPlayerMP player, List<int[]> done) {
@@ -558,16 +577,8 @@ public final class ExcavationTracker {
         if (b.isAir(world, x, y, z) || isBlacklisted(b)) {
             return;
         }
-        if (typeMatched) {
-            if (b != origin) {
-                return;
-            }
-            if (!Config.matchSubtypes()) {
-                int m = world.getBlockMetadata(x, y, z);
-                if (originMeta >= 0 && m != originMeta) {
-                    return;
-                }
-            }
+        if (typeMatched && !veinMatch(b, world.getBlockMetadata(x, y, z), origin, originMeta)) {
+            return;
         }
         double distSq = square(x - ox) + square(y - oy) + square(z - oz);
         if (distSq > Config.maxRangeSq()) {
@@ -624,14 +635,31 @@ public final class ExcavationTracker {
 
     private static boolean matches(WorldServer world, int x, int y, int z, Block origin, int originMeta) {
         Block b = world.getBlock(x, y, z);
-        if (b != origin) {
-            return false;
-        }
         if (isBlacklisted(b)) {
             return false;
         }
+        return veinMatch(b, world.getBlockMetadata(x, y, z), origin, originMeta);
+    }
+
+    /**
+     * Vein membership. GregTech-style veins deliberately MIX materials, so a
+     * registered ore chains through ANY other registered ore (captured from
+     * OreDictionary.registerOre via our mixin) regardless of type or block
+     * class - the vein is bounded by non-ore blocks like stone, which is what
+     * makes whole multi-material veins excavate as one unit without any
+     * per-ore configuration. Blocks nobody registered (TFC ore blocks, plain
+     * stone) fall back to the classic same-block rule with matchSubtypes
+     * applying; residual mismatches are correctable via the block blacklist.
+     */
+    private static boolean veinMatch(Block b, int m, Block origin, int originMeta) {
+        if (Config.chainAcrossOreTypes() && OreNames.isRegisteredOre(origin, originMeta)
+            && OreNames.isRegisteredOre(b, m)) {
+            return true;
+        }
+        if (b != origin) {
+            return false;
+        }
         if (!Config.matchSubtypes()) {
-            int m = world.getBlockMetadata(x, y, z);
             return originMeta < 0 || m == originMeta;
         }
         return true;

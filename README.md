@@ -63,6 +63,7 @@ excavation mods suffer from.
 | `stopWhenToolBreaks` | true | Stop the operation once the held tool breaks |
 | `maxHardness` | 50.0 | Blocks harder than this are skipped |
 | `matchSubtypes` | true | Match all metadata variants of the origin block |
+| `chainAcrossOreTypes` | true | Ore-dictionary-registered ores chain through any other registered ore - whole GT-style mixed veins excavate as one unit |
 | `tunnelDepth` | 16 | How deep Tunnel/Wide Tunnel/Stairs modes dig |
 | `cooldownTicks` | 0 | Cooldown between operations |
 | `xpPerBlock` | 0.0 | Experience points charged per excavated block |

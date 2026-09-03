@@ -56,6 +56,7 @@
 | `stopWhenToolBreaks` | true | 工具损坏后停止本次操作 |
 | `maxHardness` | 50.0 | 硬度高于此值的方块跳过 |
 | `matchSubtypes` | true | 匹配原方块的全部元数据变体 |
+| `chainAcrossOreTypes` | true | 注册过的矿互相连锁——GT 式混合矿脉整体一次挖完 |
 | `tunnelDepth` | 16 | 隧道/宽隧道/楼梯模式的挖掘深度 |
 | `cooldownTicks` | 0 | 两次操作之间的冷却 |
 | `xpPerBlock` | 0.0 | 每个方块消耗的经验值 |
