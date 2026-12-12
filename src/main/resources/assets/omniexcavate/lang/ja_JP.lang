@@ -1,0 +1,14 @@
+key.categories.omniexcavate=OmniExcavate
+key.omniexcavate.excavate=一括破壊
+key.omniexcavate.cycleMode=モード変更
+omniexcavate.hud.active=一括破壊:有効
+omniexcavate.hud.cooldown=一括破壊:クールダウン中
+omniexcavate.hud.noTarget=一括破壊:ターゲットなし
+omniexcavate.hud.mode=モード: %s
+omniexcavate.hud.blocks=%d ブロック(s)
+omniexcavate.mode.0=基本
+omniexcavate.mode.1=トンネル
+omniexcavate.mode.2=広範囲トンネル
+omniexcavate.mode.3=立方体3x3
+omniexcavate.mode.4=下階段
+omniexcavate.mode.5=上階段
